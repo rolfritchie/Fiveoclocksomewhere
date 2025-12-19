@@ -1,0 +1,259 @@
+from ask_sdk_core.skill_builder import SkillBuilder
+from ask_sdk_core.dispatch_components import AbstractRequestHandler, AbstractExceptionHandler
+from ask_sdk_core.utils import is_request_type, is_intent_name
+from ask_sdk_core.handler_input import HandlerInput
+from datetime import datetime, timezone
+import random
+
+sb = SkillBuilder()
+
+# Cities organized by longitude (degrees) with authentic local drinks
+# Solar time follows the sun, not political boundaries
+LONGITUDE_CITIES = {
+    180: [
+        ("Fiji", "Fiji Gold with lime"),
+    ],
+    165: [
+        ("Wellington", "Sauvignon Blanc"),
+        ("Auckland", "Steinlager"),
+    ],
+    150: [
+        ("Sydney", "Espresso Martini"),
+        ("Melbourne", "Flat White Martini"),
+        ("Brisbane", "Bundaberg Rum and ginger"),
+    ],
+    135: [
+        ("Tokyo", "Highball"),
+        ("Osaka", "Midori Sour"),
+        ("Seoul", "Soju Bomb"),
+        ("Kyoto", "Sake flight"),
+    ],
+    120: [
+        ("Hong Kong", "Jade cocktail"),
+        ("Shanghai", "Baijiu martini"),
+        ("Manila", "San Miguel and calamansi"),
+        ("Perth", "Swan Draught"),
+        ("Taipei", "Kaoliang Sour"),
+    ],
+    105: [
+        ("Bangkok", "Sabai Sabai"),
+        ("Hanoi", "Bia Hoi"),
+        ("Ho Chi Minh City", "Saigon Special"),
+        ("Singapore", "Singapore Sling"),
+        ("Jakarta", "Es Kelapa Muda with rum"),
+    ],
+    90: [
+        ("Yangon", "Mandalay Rum Sour"),
+        ("Dhaka", "Lassi with a kick"),
+    ],
+    75: [
+        ("Mumbai", "Old Monk and Coke"),
+        ("Delhi", "Patiala Peg"),
+        ("Kolkata", "Bangla Special"),
+        ("Kathmandu", "Raksi Sour"),
+    ],
+    60: [
+        ("Muscat", "Jallab"),
+        ("Karachi", "Rooh Afza spritz"),
+    ],
+    45: [
+        ("Moscow", "Vodka neat, obviously"),
+        ("Dubai", "Date Old Fashioned"),
+        ("Tbilisi", "Saperavi wine"),
+        ("Baku", "Pomegranate wine"),
+        ("Addis Ababa", "Tej honey wine"),
+    ],
+    30: [
+        ("Cairo", "Karkade cooler"),
+        ("Johannesburg", "Amarula on ice"),
+        ("Cape Town", "Pinotage"),
+        ("Istanbul", "Rakı"),
+        ("Athens", "Ouzo spritz"),
+        ("Nairobi", "Dawa"),
+        ("Kyiv", "Horilka with pepper"),
+    ],
+    15: [
+        ("Rome", "Negroni"),
+        ("Florence", "Negroni Sbagliato"),
+        ("Berlin", "Berliner Weisse"),
+        ("Munich", "Radler"),
+        ("Vienna", "Spritzer"),
+        ("Prague", "Becherovka and tonic"),
+        ("Stockholm", "Punsch"),
+        ("Lagos", "Chapman"),
+    ],
+    0: [
+        ("London", "Pimm's Cup"),
+        ("Edinburgh", "Scotch neat"),
+        ("Dublin", "Irish Coffee"),
+        ("Lisbon", "Ginjinha"),
+        ("Porto", "Port and tonic"),
+        ("Casablanca", "Mint tea royale"),
+        ("Accra", "Palm wine"),
+        ("Reykjavik", "Brennivín"),
+    ],
+    -15: [
+        ("Azores", "Poncha"),
+        ("Cape Verde", "Grogue"),
+    ],
+    -30: [
+        ("South Georgia Island", "Navy Grog"),
+    ],
+    -45: [
+        ("São Paulo", "Caipirinha"),
+        ("Rio de Janeiro", "Batida de coco"),
+        ("Buenos Aires", "Fernet con Coca"),
+        ("Montevideo", "Medio y medio"),
+        ("Asunción", "Caña with lime"),
+    ],
+    -60: [
+        ("Santiago", "Chilean Pisco Sour"),
+        ("Ushuaia", "Calafate Sour"),
+        ("La Paz", "Singani Sour"),
+    ],
+    -75: [
+        ("New York", "Manhattan"),
+        ("Philadelphia", "Citywide Special"),
+        ("Miami", "Mojito"),
+        ("Havana", "Daiquiri"),
+        ("Lima", "Peruvian Pisco Sour"),
+        ("Bogotá", "Aguardiente neat"),
+        ("Kingston", "Rum Punch"),
+        ("Toronto", "Caesar"),
+        ("Boston", "Sam Adams and a shot of Jameson"),
+    ],
+    -90: [
+        ("Chicago", "Malört shot, if you dare"),
+        ("New Orleans", "Sazerac"),
+        ("Houston", "Ranch Water"),
+        ("Mexico City", "Paloma"),
+        ("Austin", "Frozen Margarita"),
+        ("Nashville", "Lynchburg Lemonade"),
+        ("Minneapolis", "Grain Belt and a bump"),
+    ],
+    -105: [
+        ("Denver", "Colorado Bulldog"),
+        ("Phoenix", "Prickly Pear Margarita"),
+        ("Albuquerque", "Green Chile Martini"),
+        ("Salt Lake City", "Polygamy Porter"),
+        ("Calgary", "Caesar with pickled asparagus"),
+    ],
+    -120: [
+        ("Los Angeles", "Margarita"),
+        ("San Francisco", "Irish Coffee"),
+        ("Las Vegas", "Scorpion"),
+        ("Portland", "Oregon Pinot Noir"),
+        ("Seattle", "Rainier tall boy"),
+        ("Vancouver", "Caesar with clamato"),
+        ("San Diego", "Baja Fog"),
+        ("Tijuana", "Tijuana Sunrise"),
+    ],
+    -135: [
+        ("Juneau", "Duck Fart"),
+        ("Anchorage", "Smoked Salmon Bloody Mary"),
+        ("Sitka", "Alaskan Amber"),
+    ],
+    -150: [
+        ("Honolulu", "Mai Tai"),
+        ("Maui", "Blue Hawaii"),
+        ("Kona", "Kona Brewing Big Wave"),
+    ],
+    -165: [
+        ("Midway Atoll", "Sailor Jerry and Coke"),
+    ],
+}
+
+def find_five_oclock_solar():
+    """Find where it's 5pm solar time based on the actual position of the sun."""
+    utc_now = datetime.now(timezone.utc)
+    current_utc_hour = utc_now.hour + utc_now.minute / 60
+
+    # Calculate longitude where it's 5pm (17:00) solar time
+    # Solar time = UTC + (longitude / 15)
+    # So: longitude = (target_solar_time - UTC) * 15
+    target_longitude = (17 - current_utc_hour) * 15
+
+    # Normalize to -180 to 180 range
+    if target_longitude > 180:
+        target_longitude -= 360
+    elif target_longitude < -180:
+        target_longitude += 360
+
+    # Find closest longitude band (accounting for wraparound at date line)
+    def longitude_distance(lon1, lon2):
+        diff = abs(lon1 - lon2)
+        return min(diff, 360 - diff)
+
+    closest_longitude = min(LONGITUDE_CITIES.keys(),
+                           key=lambda x: longitude_distance(x, target_longitude))
+
+    # Pick random city from that band
+    city, drink = random.choice(LONGITUDE_CITIES[closest_longitude])
+    return city, drink
+
+class LaunchRequestHandler(AbstractRequestHandler):
+    def can_handle(self, handler_input):
+        return is_request_type("LaunchRequest")(handler_input)
+
+    def handle(self, handler_input):
+        speech = "Welcome to your bar. Ask me what time it really is."
+        return handler_input.response_builder.speak(speech).ask(speech).response
+
+class FiveOClockIntentHandler(AbstractRequestHandler):
+    def can_handle(self, handler_input):
+        return is_intent_name("FiveOClockIntent")(handler_input)
+
+    def handle(self, handler_input):
+        city, drink = find_five_oclock_solar()
+        speech = f"The sun says it's five o'clock in {city}. Time for a {drink}!"
+        return handler_input.response_builder.speak(speech).response
+
+class HelpIntentHandler(AbstractRequestHandler):
+    def can_handle(self, handler_input):
+        return is_intent_name("AMAZON.HelpIntent")(handler_input)
+
+    def handle(self, handler_input):
+        speech = "Ask me what time it really is, and I'll follow the sun to find where it's cocktail hour."
+        return handler_input.response_builder.speak(speech).ask(speech).response
+
+class CancelStopIntentHandler(AbstractRequestHandler):
+    def can_handle(self, handler_input):
+        return (is_intent_name("AMAZON.CancelIntent")(handler_input) or
+                is_intent_name("AMAZON.StopIntent")(handler_input))
+
+    def handle(self, handler_input):
+        return handler_input.response_builder.speak("Cheers!").response
+
+class SessionEndedRequestHandler(AbstractRequestHandler):
+    def can_handle(self, handler_input):
+        return is_request_type("SessionEndedRequest")(handler_input)
+
+    def handle(self, handler_input):
+        return handler_input.response_builder.response
+
+class FallbackIntentHandler(AbstractRequestHandler):
+    def can_handle(self, handler_input):
+        return is_intent_name("AMAZON.FallbackIntent")(handler_input)
+
+    def handle(self, handler_input):
+        speech = "I didn't catch that. Try asking what time it really is."
+        return handler_input.response_builder.speak(speech).ask(speech).response
+
+class CatchAllExceptionHandler(AbstractExceptionHandler):
+    def can_handle(self, handler_input, exception):
+        return True
+
+    def handle(self, handler_input, exception):
+        speech = "Sorry, I had trouble doing what you asked. Please try again."
+        return handler_input.response_builder.speak(speech).ask(speech).response
+
+sb.add_request_handler(LaunchRequestHandler())
+sb.add_request_handler(FiveOClockIntentHandler())
+sb.add_request_handler(HelpIntentHandler())
+sb.add_request_handler(CancelStopIntentHandler())
+sb.add_request_handler(FallbackIntentHandler())
+sb.add_request_handler(SessionEndedRequestHandler())
+
+sb.add_exception_handler(CatchAllExceptionHandler())
+
+lambda_handler = sb.lambda_handler()
